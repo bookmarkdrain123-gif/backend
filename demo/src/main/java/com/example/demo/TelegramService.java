@@ -29,15 +29,24 @@ public class TelegramService {
             @Value("${telegram.bot.token:}") String botToken,
             @Value("${telegram.bot.chat-id:}") String chatId) {
         this.objectMapper = objectMapper;
-        this.botToken = botToken;
-        this.chatId = chatId;
+        this.botToken = botToken == null ? "" : botToken.trim();
+        this.chatId = chatId == null ? "" : chatId.trim();
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
+                .connectTimeout(Duration.ofSeconds(10))
                 .build();
+
+        if (this.botToken.isBlank() || this.chatId.isBlank()) {
+            log.warn("Telegram notifications DISABLED: missing {} (set environment variables or check .env file location)",
+                    this.botToken.isBlank() && this.chatId.isBlank()
+                            ? "TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_CHAT_ID"
+                            : this.botToken.isBlank() ? "TELEGRAM_BOT_TOKEN" : "TELEGRAM_BOT_CHAT_ID");
+        } else {
+            log.info("Telegram notifications ENABLED for chat ID {}", this.chatId);
+        }
     }
 
     public void sendMessage(String message) {
-        if (botToken == null || botToken.isBlank() || chatId == null || chatId.isBlank()) {
+        if (botToken.isBlank() || chatId.isBlank()) {
             log.warn("Telegram bot token or chat ID is not configured; skipping Telegram notification");
             return;
         }
@@ -63,22 +72,26 @@ public class TelegramService {
 
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(endpoint)
-                        .timeout(Duration.ofSeconds(10))
+                        .timeout(Duration.ofSeconds(15))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(body))
                         .build();
 
                 HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                    log.error("Telegram API returned status {}: {}", response.statusCode(), response.body());
+                    log.error("Telegram API returned status {} for chat {}: {}",
+                            response.statusCode(), chatId, response.body());
                     return;
                 }
+                log.info("Telegram notification sent to chat {} (status {})", chatId, response.statusCode());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 log.error("Interrupted while sending message to Telegram", e);
                 return;
             } catch (Exception e) {
-                log.error("Failed to send message to Telegram", e);
+                String msg = e.getMessage() == null ? "" : e.getMessage().replace(botToken, "***");
+                log.error("Failed to send message to Telegram ({}: {})",
+                        e.getClass().getSimpleName(), msg);
                 return;
             }
         }
