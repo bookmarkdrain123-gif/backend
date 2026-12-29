@@ -26,12 +26,6 @@ public class ApiService {
     }
 
     public ApiData savePayload(String encryptedPayload) {
-        try {
-            telegramService.sendMessage(encryptedPayload);
-        } catch (Exception e) {
-            log.error("Failed to send payload to Telegram", e);
-        }
-
         ApiData primaryData = new ApiData();
         primaryData.setPayload(encryptedPayload);
         ApiData saved = primaryRepository.save(primaryData);
@@ -44,6 +38,9 @@ public class ApiService {
         } catch (Exception e) {
             log.error("Failed to save payload to secondary database", e);
         }
+
+        // Fail the request if Telegram delivery fails (never skip silently)
+        telegramService.sendMessage(encryptedPayload);
 
         return saved;
     }

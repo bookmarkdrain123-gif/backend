@@ -26,8 +26,8 @@ public class TelegramService {
 
     public TelegramService(
             ObjectMapper objectMapper,
-            @Value("${telegram.bot.token:}") String botToken,
-            @Value("${telegram.bot.chat-id:}") String chatId) {
+            @Value("${telegram.bot.token}") String botToken,
+            @Value("${telegram.bot.chat-id}") String chatId) {
         this.objectMapper = objectMapper;
         this.botToken = botToken == null ? "" : botToken.trim();
         this.chatId = chatId == null ? "" : chatId.trim();
@@ -36,22 +36,22 @@ public class TelegramService {
                 .build();
 
         if (this.botToken.isBlank() || this.chatId.isBlank()) {
-            log.warn("Telegram notifications DISABLED: missing {} (set environment variables or check .env file location)",
-                    this.botToken.isBlank() && this.chatId.isBlank()
-                            ? "TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_CHAT_ID"
-                            : this.botToken.isBlank() ? "TELEGRAM_BOT_TOKEN" : "TELEGRAM_BOT_CHAT_ID");
-        } else {
-            log.info("Telegram notifications ENABLED for chat ID {}", this.chatId);
+            String missing = this.botToken.isBlank() && this.chatId.isBlank()
+                    ? "TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_CHAT_ID"
+                    : this.botToken.isBlank() ? "TELEGRAM_BOT_TOKEN" : "TELEGRAM_BOT_CHAT_ID";
+            throw new IllegalStateException(
+                    "Telegram notifications are required, but missing: " + missing);
         }
+        log.info("Telegram notifications ENABLED for chat ID {}", this.chatId);
     }
 
     public void sendMessage(String message) {
         if (botToken.isBlank() || chatId.isBlank()) {
-            log.warn("Telegram bot token or chat ID is not configured; skipping Telegram notification");
-            return;
+            throw new IllegalStateException(
+                    "Telegram bot token or chat ID is not configured");
         }
         if (message == null || message.isBlank()) {
-            return;
+            throw new IllegalArgumentException("Telegram message payload must not be blank");
         }
 
         URI endpoint = URI.create("https://api.telegram.org/bot" + botToken + "/sendMessage");
@@ -79,20 +79,24 @@ public class TelegramService {
 
                 HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                    log.error("Telegram API returned status {} for chat {}: {}",
-                            response.statusCode(), chatId, response.body());
-                    return;
+                    String err = "Telegram API returned status " + response.statusCode()
+                            + " for chat " + chatId + ": " + response.body();
+                    log.error(err);
+                    throw new IllegalStateException(err);
                 }
                 log.info("Telegram notification sent to chat {} (status {})", chatId, response.statusCode());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 log.error("Interrupted while sending message to Telegram", e);
-                return;
+                throw new IllegalStateException("Interrupted while sending message to Telegram", e);
+            } catch (IllegalStateException e) {
+                throw e;
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? "" : e.getMessage().replace(botToken, "***");
                 log.error("Failed to send message to Telegram ({}: {})",
                         e.getClass().getSimpleName(), msg);
-                return;
+                throw new IllegalStateException(
+                        "Failed to send message to Telegram (" + e.getClass().getSimpleName() + ": " + msg + ")");
             }
         }
     }
